@@ -1,0 +1,826 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>repo-xray — __TITLE__</title>
+<style>
+  :root {
+    --bg: #0b0c0f;
+    --panel: rgba(18, 21, 27, .94);
+    --border: #262b34;
+    --text: #e6e8ec;
+    --dim: #98a1b0;
+    --muted: #6b7484;
+    --accent: #7aa2ff;
+    --red: #f85149;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Inter, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: radial-gradient(1200px 800px at 70% -10%, #141a24 0%, var(--bg) 60%);
+    color: var(--text);
+    font: 13px/1.5 var(--sans);
+    overflow: hidden;
+  }
+  button, input, select { font: inherit; color: inherit; }
+
+  .topbar {
+    position: fixed;
+    inset: 0 0 auto 0;
+    height: 52px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 0 16px;
+    background: rgba(11, 12, 15, .82);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+    z-index: 10;
+  }
+  .title { display: flex; align-items: baseline; gap: 8px; font-weight: 650; letter-spacing: -.01em; }
+  .title span { color: var(--muted); font-weight: 400; font-size: 12px; font-family: var(--mono); }
+  .stats { display: flex; gap: 14px; font-family: var(--mono); font-size: 11px; color: var(--dim); }
+  .stats b { color: var(--text); font-weight: 600; }
+  .spacer { flex: 1; }
+  .controls { display: flex; align-items: center; gap: 10px; }
+  .controls label {
+    display: flex; align-items: center; gap: 5px;
+    font-size: 11.5px; color: var(--dim); cursor: pointer; user-select: none;
+  }
+  .controls input[type="checkbox"] { accent-color: var(--accent); }
+  #search {
+    width: 220px;
+    background: #14181f;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 10px;
+    outline: none;
+  }
+  #search:focus { border-color: #3c5a9e; box-shadow: 0 0 0 2px rgba(122, 162, 255, .12); }
+  select, .btn {
+    background: #14181f;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 10px;
+  }
+  .btn { cursor: pointer; }
+  .btn:hover { background: #1a1f28; }
+
+  canvas { display: block; cursor: grab; }
+  canvas.dragging { cursor: grabbing; }
+
+  .results {
+    position: fixed;
+    top: 64px; left: 16px;
+    width: 300px;
+    max-height: 60vh;
+    overflow-y: auto;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px;
+    display: none;
+    z-index: 9;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, .5);
+  }
+  .results.open { display: block; }
+  .result {
+    display: block; width: 100%;
+    text-align: left;
+    background: none; border: none; border-radius: 5px;
+    padding: 6px 8px;
+    font-family: var(--mono); font-size: 11.5px;
+    color: var(--dim);
+    cursor: pointer;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .result:hover { background: #1a2029; color: var(--text); }
+  .result b { color: var(--text); font-weight: 500; }
+
+  .drawer {
+    position: fixed;
+    top: 52px; right: 0; bottom: 0;
+    width: 380px;
+    max-width: 92vw;
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    transform: translateX(100%);
+    transition: transform .18s ease;
+    display: flex;
+    flex-direction: column;
+    z-index: 12;
+  }
+  .drawer.open { transform: none; }
+  .drawer-head {
+    display: flex; align-items: flex-start; gap: 8px;
+    padding: 14px 14px 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .drawer-head .path {
+    font-family: var(--mono); font-size: 12px;
+    word-break: break-all; flex: 1; line-height: 1.45;
+  }
+  .close {
+    background: none; border: none; color: var(--muted);
+    font-size: 16px; cursor: pointer; padding: 0 4px; line-height: 1;
+  }
+  .close:hover { color: var(--text); }
+  .drawer-body { overflow-y: auto; padding: 12px 14px 40px; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .chip {
+    font-family: var(--mono); font-size: 10.5px;
+    color: var(--dim);
+    border: 1px solid var(--border);
+    border-radius: 99px;
+    padding: 2px 8px;
+  }
+  .chip.lang { color: #9ecbff; border-color: #2a4062; }
+
+  .warn {
+    font-size: 11.5px; color: #ffb4ae;
+    background: rgba(248, 81, 73, .08);
+    border: 1px solid rgba(248, 81, 73, .28);
+    border-radius: 6px;
+    padding: 8px 10px;
+    margin-bottom: 12px;
+    font-family: var(--mono);
+    line-height: 1.5;
+  }
+  .blast-line {
+    font-size: 11.5px; color: var(--dim); margin-bottom: 12px;
+    font-family: var(--mono);
+  }
+
+  h4 {
+    margin: 16px 0 6px;
+    font-size: 10px; letter-spacing: .09em; text-transform: uppercase;
+    color: var(--muted); font-weight: 600;
+  }
+  .symbols { display: flex; flex-direction: column; gap: 2px; }
+  .symbol {
+    display: flex; gap: 8px; align-items: baseline;
+    font-family: var(--mono); font-size: 11px;
+  }
+  .symbol .kind { color: var(--muted); width: 62px; flex: 0 0 auto; font-size: 10px; }
+  .symbol .name { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .symbol .line { margin-left: auto; color: var(--muted); font-size: 10px; }
+
+  pre.source {
+    margin: 0;
+    background: #0a0d12;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    line-height: 1.6;
+    overflow: auto;
+    max-height: 46vh;
+    color: #c6cedb;
+    tab-size: 2;
+  }
+
+  .legend {
+    position: fixed;
+    left: 16px; bottom: 16px;
+    display: flex; flex-direction: column; gap: 5px;
+    padding: 10px 12px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 10.5px;
+    color: var(--muted);
+    font-family: var(--mono);
+    max-width: 220px;
+    z-index: 5;
+  }
+  .legend-row { display: flex; align-items: center; gap: 7px; }
+  .swatch { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; }
+
+  .tooltip {
+    position: fixed;
+    pointer-events: none;
+    background: #10141a;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--dim);
+    max-width: 420px;
+    z-index: 20;
+    display: none;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
+  }
+  .tooltip b { color: var(--text); font-weight: 500; }
+
+  .hint {
+    position: fixed;
+    right: 16px; bottom: 16px;
+    font-size: 10.5px; color: var(--muted);
+    font-family: var(--mono);
+    z-index: 5;
+    text-align: right;
+    line-height: 1.7;
+  }
+  @media (max-width: 820px) {
+    .stats { display: none; }
+    #search { width: 140px; }
+    .controls label { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <div class="title">repo-xray <span>__TITLE__</span></div>
+  <div class="stats" id="stats"></div>
+  <div class="spacer"></div>
+  <div class="controls">
+    <input id="search" type="search" placeholder="find a file…  ⌘K" spellcheck="false" />
+    <select id="color-mode" title="Colour by">
+      <option value="directory">by folder</option>
+      <option value="churn">by churn</option>
+      <option value="centrality">by fan-in</option>
+    </select>
+    <label><input type="checkbox" id="hide-isolated" /> isolated</label>
+    <label><input type="checkbox" id="cycles-only" /> cycles</label>
+    <button class="btn" id="fit">fit</button>
+  </div>
+</div>
+
+<canvas id="graph"></canvas>
+<div class="results" id="results"></div>
+<div class="drawer" id="drawer"></div>
+<div class="tooltip" id="tooltip"></div>
+<div class="legend" id="legend"></div>
+<div class="hint">click node · drag to pan · scroll to zoom<br />__GENERATED__</div>
+
+<script id="graph-data" type="application/json">__DATA__</script>
+<script>
+(() => {
+  "use strict";
+
+  const DATA = JSON.parse(document.getElementById("graph-data").textContent);
+  const canvas = document.getElementById("graph");
+  const ctx = canvas.getContext("2d");
+  const tooltip = document.getElementById("tooltip");
+  const drawer = document.getElementById("drawer");
+  const results = document.getElementById("results");
+
+  const byId = new Map(DATA.files.map((f) => [f.id, f]));
+  const neighbours = new Map();
+  const reverse = new Map();
+  for (const link of DATA.edges) {
+    if (!neighbours.has(link.source)) neighbours.set(link.source, new Set());
+    if (!neighbours.has(link.target)) neighbours.set(link.target, new Set());
+    if (!reverse.has(link.target)) reverse.set(link.target, new Set());
+    neighbours.get(link.source).add(link.target);
+    reverse.get(link.target).add(link.source);
+  }
+  const cycleEdges = new Set((DATA.cycle_edges || []).map((e) => e.source + " -> " + e.target));
+  const maxChurn = Math.max(1, ...DATA.files.map((f) => f.churn || 0));
+  const maxFanIn = Math.max(1, ...DATA.files.map((f) => f.fan_in || 0));
+
+  /* ------------------------------------------------------------- layout */
+
+  const nodes = DATA.files.map((file, index) => {
+    const angle = (index / Math.max(1, DATA.files.length)) * Math.PI * 2;
+    const radius = 60 + 340 * Math.sqrt((index + 1) / Math.max(1, DATA.files.length));
+    return {
+      ...file,
+      x: Math.cos(angle) * radius + (Math.random() - 0.5) * 30,
+      y: Math.sin(angle) * radius + (Math.random() - 0.5) * 30,
+      vx: 0,
+      vy: 0,
+      radius: 4.5 + Math.min(13, Math.sqrt(file.loc || 1) * 0.55),
+    };
+  });
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
+  const links = DATA.edges
+    .map((e) => ({ source: nodeById.get(e.source), target: nodeById.get(e.target), kinds: e.kinds }))
+    .filter((e) => e.source && e.target);
+
+  const size = () => ({ w: window.innerWidth, h: window.innerHeight });
+  let cam = { x: 0, y: 0, scale: 1 };
+  let alpha = 1;
+  let selected = null;
+  let hovered = null;
+  let blast = null;            // Map id -> hop
+  let query = "";
+  let matches = null;          // Set of ids or null
+  let mode = "directory";
+  let dragging = null;         // { node } or { pan: true, ... }
+  let pointer = { x: 0, y: 0 };
+  let needsDraw = true;
+  const filters = { hideIsolated: false, cyclesOnly: false };
+
+  function invalidate() {
+    needsDraw = true;
+  }
+
+  function tick() {
+    const n = nodes.length;
+    const charge = 12000;
+    const spring = 0.035;
+    const restLength = 120;
+
+    for (let i = 0; i < n; i++) {
+      const a = nodes[i];
+      for (let j = i + 1; j < n; j++) {
+        const b = nodes[j];
+        let dx = b.x - a.x;
+        let dy = b.y - a.y;
+        let d2 = dx * dx + dy * dy;
+        if (d2 > 250000 || d2 === 0) continue;
+        if (d2 < 25) d2 = 25;
+        const force = Math.min(4, charge / d2);
+        const d = Math.sqrt(d2);
+        const fx = (dx / d) * force;
+        const fy = (dy / d) * force;
+        a.vx -= fx; a.vy -= fy;
+        b.vx += fx; b.vy += fy;
+      }
+    }
+
+    for (const link of links) {
+      const a = link.source;
+      const b = link.target;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const d = Math.sqrt(dx * dx + dy * dy) || 1;
+      const force = (d - restLength) * spring;
+      const fx = (dx / d) * force;
+      const fy = (dy / d) * force;
+      a.vx += fx; a.vy += fy;
+      b.vx -= fx; b.vy -= fy;
+    }
+
+    for (const node of nodes) {
+      if (dragging && dragging.node === node) continue;
+      node.vx -= node.x * 0.0008;
+      node.vy -= node.y * 0.0008;
+      node.vx *= 0.86;
+      node.vy *= 0.86;
+      node.x += node.vx * Math.max(0.15, alpha);
+      node.y += node.vy * Math.max(0.15, alpha);
+    }
+  }
+
+  function fitView(padding = 60) {
+    const visible = nodes.filter(isVisible);
+    if (!visible.length) return;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const node of visible) {
+      minX = Math.min(minX, node.x - node.radius);
+      minY = Math.min(minY, node.y - node.radius);
+      maxX = Math.max(maxX, node.x + node.radius);
+      maxY = Math.max(maxY, node.y + node.radius);
+    }
+    const { w, h } = size();
+    const bw = Math.max(1, maxX - minX);
+    const bh = Math.max(1, maxY - minY);
+    const scale = Math.min((w - padding * 2) / bw, (h - 100 - padding * 2) / bh);
+    cam.scale = Math.max(0.12, Math.min(2.4, scale));
+    cam.x = w / 2 - ((minX + maxX) / 2) * cam.scale;
+    cam.y = (h + 52) / 2 - ((minY + maxY) / 2) * cam.scale;
+  }
+
+  /* ------------------------------------------------------------- colours */
+
+  function hashHue(text) {
+    let hash = 0;
+    for (let i = 0; i < text.length; i++) hash = (hash * 31 + text.charCodeAt(i)) | 0;
+    return Math.abs(hash) % 360;
+  }
+
+  function colorFor(node) {
+    if (blast && !blast.has(node.id)) return "rgba(120, 130, 145, .22)";
+    if (blast) {
+      const hop = blast.get(node.id);
+      if (hop === 0) return "#f0f6fc";
+      return ["", "#f85149", "#f0883e", "#d29922", "#a371f7", "#58a6ff"][Math.min(hop, 5)];
+    }
+    if (mode === "churn") {
+      const t = Math.min(1, (node.churn || 0) / maxChurn);
+      return `hsl(${140 - 140 * t}, 62%, ${58 - 8 * t}%)`;
+    }
+    if (mode === "centrality") {
+      const t = Math.min(1, (node.fan_in || 0) / maxFanIn);
+      return `hsl(${205 + 95 * t}, 68%, ${60 + 6 * t}%)`;
+    }
+    return `hsl(${hashHue(node.directory || ".")}, 58%, 62%)`;
+  }
+
+  function isVisible(node) {
+    if (filters.hideIsolated && node.isolated && node.id !== selected) return false;
+    if (filters.cyclesOnly && !node.in_cycle) return false;
+    return true;
+  }
+
+  function toScreen(node) {
+    return { x: node.x * cam.scale + cam.x, y: node.y * cam.scale + cam.y };
+  }
+
+  function fromScreen(x, y) {
+    return { x: (x - cam.x) / cam.scale, y: (y - cam.y) / cam.scale };
+  }
+
+  /* -------------------------------------------------------------- drawing */
+
+  function draw() {
+    const { w, h } = size();
+    const dpr = window.devicePixelRatio || 1;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      canvas.style.width = w + "px";
+      canvas.style.height = h + "px";
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    const related = new Set();
+    if (selected) {
+      related.add(selected);
+      for (const id of neighbours.get(selected) || []) related.add(id);
+      for (const id of reverse.get(selected) || []) related.add(id);
+    }
+
+    ctx.lineWidth = 1;
+    for (const link of links) {
+      const a = link.source;
+      const b = link.target;
+      if (!isVisible(a) || !isVisible(b)) continue;
+      const pa = toScreen(a);
+      const pb = toScreen(b);
+      const isCycle = cycleEdges.has(link.source.id + " -> " + link.target.id);
+      let stroke = isCycle ? "rgba(248, 81, 73, .55)" : "rgba(160, 175, 200, .13)";
+      if (selected) {
+        const touches = link.source.id === selected || link.target.id === selected;
+        stroke = isCycle
+          ? `rgba(248, 81, 73, ${touches ? 0.9 : 0.25})`
+          : `rgba(122, 162, 255, ${touches ? 0.6 : 0.05})`;
+      }
+      ctx.strokeStyle = stroke;
+      ctx.beginPath();
+      ctx.moveTo(pa.x, pa.y);
+      ctx.lineTo(pb.x, pb.y);
+      ctx.stroke();
+    }
+
+    for (const node of nodes) {
+      if (!isVisible(node)) continue;
+      const point = toScreen(node);
+      if (point.x < -60 || point.x > w + 60 || point.y < -60 || point.y > h + 60) continue;
+
+      const fading = (selected && !related.has(node.id)) || (matches && !matches.has(node.id));
+      ctx.globalAlpha = fading ? 0.18 : 1;
+
+      if (node.id === selected) {
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, node.radius * cam.scale + 5, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(240, 246, 252, .9)";
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.lineWidth = 1;
+      }
+
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, Math.max(2.5, node.radius * cam.scale), 0, Math.PI * 2);
+      ctx.fillStyle = colorFor(node);
+      ctx.fill();
+
+      if (node.in_cycle && !blast) {
+        ctx.strokeStyle = "rgba(248, 81, 73, .9)";
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.lineWidth = 1;
+      }
+
+      const showLabel =
+        cam.scale > 1.05 || node.id === selected || node.id === hovered ||
+        (selected && related.has(node.id));
+
+      if (showLabel) {
+        ctx.globalAlpha = fading ? 0.3 : 1;
+        ctx.fillStyle = "#aab3c2";
+        ctx.font = "10px ui-monospace, Consolas, monospace";
+        const name = node.id.split("/").pop();
+        ctx.fillText(name, point.x + node.radius * cam.scale + 5, point.y + 3);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    needsDraw = false;
+  }
+
+  function frame() {
+    if (alpha > 0.015) {
+      tick();
+      alpha *= 0.988;
+      needsDraw = true;
+    }
+    if (needsDraw) {
+      needsDraw = false;
+      draw();
+    }
+    requestAnimationFrame(frame);
+  }
+
+  /* ----------------------------------------------------------- selection */
+
+  function select(id) {
+    selected = id;
+    blast = null;
+    if (!id) {
+      drawer.classList.remove("open");
+      return;
+    }
+    renderDrawer(byId.get(id));
+  }
+
+  function renderDrawer(file) {
+    if (!file) return;
+    const cycle = (DATA.cycles || []).find((c) => c.includes(file.id));
+    const symbols = file.symbols && file.symbols.length
+      ? file.symbols.map((s) => `
+          <div class="symbol">
+            <span class="kind">${escapeHtml(s.kind)}</span>
+            <span class="name">${escapeHtml(s.name)}</span>
+            <span class="line">:${s.line}</span>
+          </div>`).join("")
+      : `<div class="blast-line">No symbols found (or unsupported language).</div>`;
+
+    const lastCommit = file.last_commit
+      ? new Date(file.last_commit * 1000).toISOString().slice(0, 10)
+      : "—";
+
+    drawer.innerHTML = `
+      <div class="drawer-head">
+        <div class="path">${escapeHtml(file.id)}</div>
+        <button class="close" id="close-drawer" title="Close">✕</button>
+      </div>
+      <div class="drawer-body">
+        <div class="chips">
+          <span class="chip lang">${escapeHtml(file.language)}</span>
+          <span class="chip">${file.loc} loc</span>
+          <span class="chip">in ${file.fan_in}</span>
+          <span class="chip">out ${file.fan_out}</span>
+          <span class="chip">${file.churn || 0} commits</span>
+          <span class="chip">${lastCommit}</span>
+        </div>
+        ${cycle ? `<div class="warn">circular: ${escapeHtml(cycle.join(" → "))}</div>` : ""}
+        <button class="btn" id="blast-btn" style="width:100%">Show blast radius</button>
+        <div class="blast-line" id="blast-line"></div>
+        <h4>Symbols</h4>
+        <div class="symbols">${symbols}</div>
+        <h4>Source ${file.truncated ? "(truncated)" : ""}</h4>
+        <pre class="source">${escapeHtml(file.source || "")}</pre>
+      </div>`;
+
+    drawer.classList.add("open");
+    document.getElementById("close-drawer").addEventListener("click", () => {
+      select(null);
+      draw();
+    });
+    document.getElementById("blast-btn").addEventListener("click", () => {
+      blast = computeBlast(file.id);
+      document.getElementById("blast-line").textContent =
+        `${blast.size - 1} file(s) depend on this, directly or indirectly.`;
+      draw();
+    });
+  }
+
+  function computeBlast(id) {
+    const hops = new Map([[id, 0]]);
+    let frontier = [id];
+    let hop = 0;
+    while (frontier.length && hop < 12) {
+      hop += 1;
+      const next = [];
+      for (const current of frontier) {
+        for (const parent of reverse.get(current) || []) {
+          if (!hops.has(parent)) {
+            hops.set(parent, hop);
+            next.push(parent);
+          }
+        }
+      }
+      frontier = next;
+    }
+    return hops;
+  }
+
+  /* ------------------------------------------------------------ pointers */
+
+  function hitTest(x, y) {
+    let best = null;
+    let bestDistance = Infinity;
+    for (const node of nodes) {
+      if (!isVisible(node)) continue;
+      const point = toScreen(node);
+      const r = Math.max(5, node.radius * cam.scale) + 4;
+      const distance = Math.hypot(point.x - x, point.y - y);
+      if (distance < r && distance < bestDistance) {
+        best = node;
+        bestDistance = distance;
+      }
+    }
+    return best;
+  }
+
+  canvas.addEventListener("mousedown", (event) => {
+    const hit = hitTest(event.clientX, event.clientY);
+    canvas.classList.add("dragging");
+    if (hit) {
+      dragging = { node: hit };
+      select(hit.id);
+      draw();
+    } else {
+      dragging = { pan: true, x: event.clientX, y: event.clientY, camX: cam.x, camY: cam.y, moved: false };
+    }
+  });
+
+  window.addEventListener("mousemove", (event) => {
+    pointer = { x: event.clientX, y: event.clientY };
+
+    if (dragging) {
+      if (dragging.node) {
+        const world = fromScreen(event.clientX, event.clientY);
+        dragging.node.x = world.x;
+        dragging.node.y = world.y;
+        dragging.node.vx = 0;
+        dragging.node.vy = 0;
+      } else if (dragging.pan) {
+        const dx = event.clientX - dragging.x;
+        const dy = event.clientY - dragging.y;
+        if (Math.hypot(dx, dy) > 3) dragging.moved = true;
+        cam.x = dragging.camX + dx;
+        cam.y = dragging.camY + dy;
+      }
+      draw();
+      return;
+    }
+
+    const hit = hitTest(event.clientX, event.clientY);
+    hovered = hit ? hit.id : null;
+    canvas.style.cursor = hit ? "pointer" : "grab";
+    if (hit) {
+      tooltip.style.display = "block";
+      tooltip.style.left = Math.min(window.innerWidth - tooltip.offsetWidth - 12, event.clientX + 14) + "px";
+      tooltip.style.top = event.clientY + 14 + "px";
+      tooltip.innerHTML = `<b>${escapeHtml(hit.id)}</b><br>${hit.loc} loc · in ${hit.fan_in} · out ${hit.fan_out}`;
+    } else {
+      tooltip.style.display = "none";
+    }
+  });
+
+  window.addEventListener("mouseup", (event) => {
+    canvas.classList.remove("dragging");
+    if (dragging && dragging.pan && !dragging.moved) {
+      select(null);
+      draw();
+    }
+    dragging = null;
+  });
+
+  canvas.addEventListener("wheel", (event) => {
+    event.preventDefault();
+    const factor = Math.exp(-event.deltaY * 0.0016);
+    const nextScale = Math.max(0.08, Math.min(4, cam.scale * factor));
+    const world = fromScreen(event.clientX, event.clientY);
+    cam.scale = nextScale;
+    cam.x = event.clientX - world.x * cam.scale;
+    cam.y = event.clientY - world.y * cam.scale;
+    draw();
+  }, { passive: false });
+
+  /* -------------------------------------------------------------- search */
+
+  const search = document.getElementById("search");
+
+  function runSearch() {
+    query = search.value.trim().toLowerCase();
+    if (!query) {
+      matches = null;
+      results.classList.remove("open");
+      results.innerHTML = "";
+      draw();
+      return;
+    }
+    const hits = nodes
+      .filter((node) => node.id.toLowerCase().includes(query))
+      .sort((a, b) => (b.fan_in + b.fan_out) - (a.fan_in + a.fan_out))
+      .slice(0, 30);
+    matches = new Set(hits.map((h) => h.id));
+    results.classList.toggle("open", true);
+    results.innerHTML = hits.length
+      ? hits.map((hit) => `<button class="result" data-id="${escapeHtml(hit.id)}">${escapeHtml(hit.id)}</button>`).join("")
+      : `<div class="result" style="cursor:default">no match</div>`;
+    draw();
+  }
+
+  search.addEventListener("input", runSearch);
+  search.addEventListener("focus", () => { if (query) results.classList.add("open"); });
+
+  results.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-id]");
+    if (!button) return;
+    const node = nodeById.get(button.dataset.id);
+    if (!node) return;
+    select(node.id);
+    cam.x = window.innerWidth / 2 - node.x * cam.scale;
+    cam.y = (window.innerHeight + 52) / 2 - node.y * cam.scale;
+    results.classList.remove("open");
+    draw();
+  });
+
+  document.addEventListener("click", (event) => {
+    if (!results.contains(event.target) && event.target !== search) results.classList.remove("open");
+  });
+
+  /* ------------------------------------------------------------ controls */
+
+  document.getElementById("color-mode").addEventListener("change", (event) => {
+    mode = event.target.value;
+    renderLegend();
+    draw();
+  });
+  document.getElementById("hide-isolated").addEventListener("change", (event) => {
+    filters.hideIsolated = event.target.checked;
+    draw();
+  });
+  document.getElementById("cycles-only").addEventListener("change", (event) => {
+    filters.cyclesOnly = event.target.checked;
+    draw();
+  });
+  document.getElementById("fit").addEventListener("click", () => { fitView(); draw(); });
+
+  document.addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      search.focus();
+      search.select();
+    }
+    if (event.key === "Escape") {
+      if (document.activeElement === search) { search.blur(); results.classList.remove("open"); }
+      else { select(null); draw(); }
+    }
+  });
+
+  window.addEventListener("resize", draw);
+
+  /* --------------------------------------------------------------- stats */
+
+  function renderStats() {
+    const stats = DATA.stats;
+    document.getElementById("stats").innerHTML = `
+      <span><b>${stats.files}</b> files</span>
+      <span><b>${stats.edges}</b> edges</span>
+      <span style="color:${stats.cycles ? "#ff9d97" : "inherit"}"><b>${stats.cycles}</b> cycles</span>
+      <span><b>${stats.loc.toLocaleString()}</b> loc</span>`;
+  }
+
+  function renderLegend() {
+    const legend = document.getElementById("legend");
+    if (mode === "churn") {
+      legend.innerHTML = `
+        <div class="legend-row"><span class="swatch" style="background:hsl(140,62%,58%)"></span>rarely touched</div>
+        <div class="legend-row"><span class="swatch" style="background:hsl(70,62%,54%)"></span>occasionally</div>
+        <div class="legend-row"><span class="swatch" style="background:hsl(0,62%,50%)"></span>hotspot</div>`;
+    } else if (mode === "centrality") {
+      legend.innerHTML = `
+        <div class="legend-row"><span class="swatch" style="background:hsl(205,68%,60%)"></span>few importers</div>
+        <div class="legend-row"><span class="swatch" style="background:hsl(250,68%,63%)"></span>shared</div>
+        <div class="legend-row"><span class="swatch" style="background:hsl(300,68%,66%)"></span>widely imported</div>`;
+    } else {
+      legend.innerHTML = `
+        <div class="legend-row"><span class="swatch" style="background:#f85149"></span>circular dependency</div>
+        <div class="legend-row" style="color:#8b93a1">colour = top-level folder</div>`;
+    }
+  }
+
+  function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, (ch) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    }[ch]));
+  }
+
+  /* ----------------------------------------------------------------- boot */
+
+  const warmup = nodes.length > 400 ? 90 : nodes.length > 150 ? 170 : 260;
+  for (let i = 0; i < warmup; i++) { tick(); alpha *= 0.985; }
+  alpha = 0;
+  renderStats();
+  renderLegend();
+  fitView();
+  invalidate();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
