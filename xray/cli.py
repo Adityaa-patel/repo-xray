@@ -1,0 +1,60 @@
+from __future__ import annotations
+
+import argparse
+import json
+import webbrowser
+from pathlib import Path
+
+from .graph import analyze
+from .report import render
+from .scan import scan
+
+
+def build(path: Path, dir_depth: int = 1) -> dict:
+    return analyze(scan(path), dir_depth=dir_depth)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="xray",
+        description="Scan a codebase and write an interactive dependency report.",
+    )
+    parser.add_argument("path", nargs="?", default=".", help="directory to scan (default: .)")
+    parser.add_argument(
+        "-o", "--out", default="xray-report.html", help="output html file"
+    )
+    parser.add_argument(
+        "--dir-depth", type=int, default=1, help="how many path segments define a group"
+    )
+    parser.add_argument("--json", dest="json_out", help="also write the raw graph as json")
+    parser.add_argument("--open", action="store_true", help="open the report when done")
+    args = parser.parse_args(argv)
+
+    root = Path(args.path).expanduser().resolve()
+    if not root.is_dir():
+        parser.error(f"not a directory: {root}")
+
+    print(f"scanning {root} ...")
+    data = build(root, dir_depth=args.dir_depth)
+
+    stats = data["stats"]
+    print(
+        f"  {stats['files']} files, {stats['edges']} edges, "
+        f"{stats['loc']} loc, {stats['cycles']} circular group(s)"
+    )
+
+    out = Path(args.out).expanduser()
+    if out.parent and not out.parent.exists():
+        out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(render(data), encoding="utf-8")
+    print(f"wrote {out}")
+
+    if args.json_out:
+        json_path = Path(args.json_out)
+        json_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        print(f"wrote {json_path}")
+
+    if args.open:
+        webbrowser.open(out.resolve().as_uri())
+
+    return 0
