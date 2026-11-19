@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "repo-xray"
+version = "0.1.0"
+description = "Scan a codebase and explore its dependency graph in a single offline HTML report"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.scripts]
+xray = "xray.cli:main"
+
+[tool.setuptools]
+packages = ["xray"]
+
+[tool.setuptools.package-data]
+xray = ["viewer.html"]
