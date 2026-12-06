@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import webbrowser
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .graph import analyze
@@ -10,8 +12,8 @@ from .report import render
 from .scan import scan
 
 
-def build(path: Path, dir_depth: int = 1) -> dict:
-    return analyze(scan(path), dir_depth=dir_depth)
+def build(path: Path, dir_depth: int = 1, excludes: list[str] | None = None) -> dict:
+    return analyze(scan(path, excludes=excludes), dir_depth=dir_depth)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -27,6 +29,14 @@ def main(argv: list[str] | None = None) -> int:
         "--dir-depth", type=int, default=1, help="how many path segments define a group"
     )
     parser.add_argument("--json", dest="json_out", help="also write the raw graph as json")
+    parser.add_argument("--csv", dest="csv_out", help="write per-file metrics as csv")
+    parser.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        metavar="GLOB",
+        help="skip paths matching this glob (repeatable, on top of .xrayignore)",
+    )
     parser.add_argument("--open", action="store_true", help="open the report when done")
     args = parser.parse_args(argv)
 
@@ -35,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"not a directory: {root}")
 
     print(f"scanning {root} ...")
-    data = build(root, dir_depth=args.dir_depth)
+    data = build(root, dir_depth=args.dir_depth, excludes=args.exclude)
 
     stats = data["stats"]
     print(
@@ -53,6 +63,33 @@ def main(argv: list[str] | None = None) -> int:
         json_path = Path(args.json_out)
         json_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
         print(f"wrote {json_path}")
+
+    if args.csv_out:
+        csv_path = Path(args.csv_out)
+        with csv_path.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.writer(handle)
+            writer.writerow([
+                "path", "language", "loc", "fan_in", "fan_out", "churn",
+                "in_cycle", "directory", "last_commit",
+            ])
+            for file in data["files"]:
+                last_commit = (
+                    datetime.fromtimestamp(file["last_commit"], tz=timezone.utc).strftime("%Y-%m-%d")
+                    if file["last_commit"]
+                    else ""
+                )
+                writer.writerow([
+                    file["id"],
+                    file["language"],
+                    file["loc"],
+                    file["fan_in"],
+                    file["fan_out"],
+                    file["churn"],
+                    "yes" if file["in_cycle"] else "no",
+                    file["directory"],
+                    last_commit,
+                ])
+        print(f"wrote {csv_path}")
 
     if args.open:
         webbrowser.open(out.resolve().as_uri())
