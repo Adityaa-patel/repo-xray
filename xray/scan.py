@@ -7,6 +7,7 @@ to resolve the imports we care about (relative paths and include statements).
 from __future__ import annotations
 
 import ast
+import fnmatch
 import os
 import re
 import subprocess
@@ -35,6 +36,8 @@ LANGUAGE_BY_EXT = {
     ".hpp": "cpp",
     ".hh": "cpp",
     ".java": "java",
+    ".go": "go",
+    ".rs": "rust",
 }
 
 JS_EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"]
@@ -187,6 +190,16 @@ JAVA_METHOD_RE = re.compile(
     re.MULTILINE,
 )
 
+GO_IMPORT_BLOCK_RE = re.compile(r"import\s*\(([^)]*)\)", re.MULTILINE)
+GO_IMPORT_SINGLE_RE = re.compile(r'^\s*import\s+(?:\w+\s+)?"([^"]+)"', re.MULTILINE)
+GO_IMPORT_PATH_RE = re.compile(r'"([^"]+)"')
+GO_FUNCTION_RE = re.compile(r"^func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)", re.MULTILINE)
+
+RUST_USE_RE = re.compile(r"^\s*(?:pub\s+)?use\s+([\w:{}, *]+);", re.MULTILINE)
+RUST_MOD_RE = re.compile(r"^\s*(?:pub\s+)?mod\s+([A-Za-z_]\w*)\s*;", re.MULTILINE)
+RUST_FUNCTION_RE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+([A-Za-z_]\w*)", re.MULTILINE)
+RUST_TYPE_RE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:struct|enum|trait)\s+([A-Za-z_]\w*)", re.MULTILINE)
+
 
 def regex_symbols(pattern: re.Pattern, source: str, kind: str) -> list[dict]:
     seen = set()
@@ -234,6 +247,82 @@ def _first_known(candidates: list[Path], root: Path, known: dict[str, FileInfo])
     return None
 
 
+def load_ignore_patterns(root: Path) -> list[str]:
+    path = root / ".xrayignore"
+    if not path.exists():
+        return []
+    patterns: list[str] = []
+    for line in read_text(path).splitlines():
+        line = line.split("#", 1)[0].strip()
+        if line:
+            patterns.append(line)
+    return patterns
+
+
+def matches_ignore(relative: str, patterns: list[str]) -> bool:
+    for pattern in patterns:
+        clean = pattern.lstrip("/")
+        if fnmatch.fnmatchcase(relative, clean):
+            return True
+        if fnmatch.fnmatchcase(relative, clean.rstrip("/") + "/*"):
+            return True
+        if "/" not in clean and clean in relative.split("/")[:-1]:
+            return True
+    return False
+
+
+def resolve_go_import(spec: str, root: Path, known: dict[str, FileInfo]) -> str | None:
+    """Go imports a package, not a file. Pick the first file in that package."""
+    parts = spec.split("/")
+    for start in range(len(parts)):
+        directory = root.joinpath(*parts[start:])
+        if not directory.is_dir():
+            continue
+        for candidate in sorted(directory.glob("*.go")):
+            try:
+                relative = candidate.relative_to(root).as_posix()
+            except ValueError:
+                continue
+            if relative in known:
+                return relative
+    return None
+
+
+def resolve_rust_use(spec: str, base: Path, root: Path, known: dict[str, FileInfo]) -> str | None:
+    spec = re.sub(r"\{[^}]*\}", "", spec).replace(" ", "").strip(":")
+    parts = [part for part in spec.split("::") if part]
+    if not parts:
+        return None
+
+    if parts[0] == "crate":
+        parts = parts[1:]
+        start = root
+    elif parts[0] == "super":
+        start = base.parent
+        parts = parts[1:]
+    elif parts[0] == "self":
+        start = base
+        parts = parts[1:]
+    else:
+        start = root
+
+    for cut in range(len(parts), 0, -1):
+        relative_parts = parts[:cut]
+        candidates = [
+            start.joinpath(*relative_parts).with_suffix(".rs"),
+            start.joinpath(*relative_parts) / "mod.rs",
+        ]
+        found = _first_known(candidates, root, known)
+        if found:
+            return found
+    return None
+
+
+def resolve_rust_mod(name: str, base: Path, root: Path, known: dict[str, FileInfo]) -> str | None:
+    candidates = [base / f"{name}.rs", base / name / "mod.rs"]
+    return _first_known(candidates, root, known)
+
+
 # ---------------------------------------------------------------------------
 # git churn
 # ---------------------------------------------------------------------------
@@ -275,15 +364,19 @@ def git_churn(root: Path) -> dict[str, tuple[int, float]]:
 # ---------------------------------------------------------------------------
 
 
-def scan(root: Path) -> dict:
+def scan(root: Path, excludes: list[str] | None = None) -> dict:
     root = root.resolve()
+    ignore = load_ignore_patterns(root) + list(excludes or [])
     files: dict[str, FileInfo] = {}
     python_trees: dict[str, ast.AST] = {}
+    raw_sources: dict[str, str] = {}
 
     for path in iter_source_files(root):
         try:
             relative = path.relative_to(root).as_posix()
         except ValueError:
+            continue
+        if ignore and matches_ignore(relative, ignore):
             continue
         language = LANGUAGE_BY_EXT[path.suffix.lower()]
         try:
@@ -294,6 +387,7 @@ def scan(root: Path) -> dict:
             continue
 
         text = read_text(path)
+        raw_sources[relative] = text
         info = FileInfo(
             id=relative,
             language=language,
@@ -316,6 +410,11 @@ def scan(root: Path) -> dict:
         elif language == "java":
             info.symbols = regex_symbols(JAVA_CLASS_RE, text, "class")
             info.symbols += regex_symbols(JAVA_METHOD_RE, text, "method")
+        elif language == "go":
+            info.symbols = regex_symbols(GO_FUNCTION_RE, text, "func")
+        elif language == "rust":
+            info.symbols = regex_symbols(RUST_FUNCTION_RE, text, "fn")
+            info.symbols += regex_symbols(RUST_TYPE_RE, text, "type")
 
         preview = text
         truncated = False
@@ -345,6 +444,7 @@ def scan(root: Path) -> dict:
 
     for file_id, info in files.items():
         path = root / file_id
+        source_text = raw_sources.get(file_id, "")
         if info.language == "python":
             tree = python_trees.get(file_id)
             if tree is None:
@@ -353,7 +453,7 @@ def scan(root: Path) -> dict:
                 for target in resolve_python_import(Path(file_id), level, module, names, module_map):
                     add_edge(file_id, target, "import")
         elif info.language in ("javascript", "typescript"):
-            for match in JS_IMPORT_RE.finditer(info.source):
+            for match in JS_IMPORT_RE.finditer(source_text):
                 spec = match.group(1) or match.group(2) or match.group(3)
                 if not spec:
                     continue
@@ -361,14 +461,14 @@ def scan(root: Path) -> dict:
                 if target:
                     add_edge(file_id, target, "import")
         elif info.language in ("c", "cpp"):
-            for match in C_INCLUDE_RE.finditer(info.source):
+            for match in C_INCLUDE_RE.finditer(source_text):
                 spec = match.group(1)
                 candidates = [path.parent / spec, root / spec, root / "include" / spec]
                 target = _first_known(candidates, root, files)
                 if target:
                     add_edge(file_id, target, "include")
         elif info.language == "java":
-            for match in JAVA_IMPORT_RE.finditer(info.source):
+            for match in JAVA_IMPORT_RE.finditer(source_text):
                 spec = match.group(1).replace(".", "/") + ".java"
                 candidates = [
                     root / spec,
@@ -377,6 +477,23 @@ def scan(root: Path) -> dict:
                 target = _first_known(candidates, root, files)
                 if target:
                     add_edge(file_id, target, "import")
+        elif info.language == "go":
+            specs = set(GO_IMPORT_SINGLE_RE.findall(source_text))
+            for block in GO_IMPORT_BLOCK_RE.finditer(source_text):
+                specs.update(GO_IMPORT_PATH_RE.findall(block.group(1)))
+            for spec in specs:
+                target = resolve_go_import(spec, root, files)
+                if target:
+                    add_edge(file_id, target, "import")
+        elif info.language == "rust":
+            for match in RUST_USE_RE.finditer(source_text):
+                target = resolve_rust_use(match.group(1), path.parent, root, files)
+                if target:
+                    add_edge(file_id, target, "use")
+            for match in RUST_MOD_RE.finditer(source_text):
+                target = resolve_rust_mod(match.group(1), path.parent, root, files)
+                if target:
+                    add_edge(file_id, target, "mod")
 
     churn = git_churn(root)
     for file_id, info in files.items():
