@@ -22,7 +22,9 @@ Options:
 ```
 -o, --out FILE      where to write the report (default xray-report.html)
 --dir-depth N       path segments used to group nodes (default 1)
+--exclude GLOB      skip paths (repeatable)
 --json FILE         also dump the raw graph
+--csv FILE          write per-file metrics as csv
 --open              open the report in a browser
 ```
 
@@ -32,18 +34,34 @@ Run it on itself to see what the output looks like:
 python -m xray . --out demo.html
 ```
 
+## Ignoring paths
+
+Drop a `.xrayignore` in the repository root, one glob per line:
+
+```
+legacy/*
+**/generated/**
+*.min.js
+```
+
+Comments start with `#`. `--exclude` adds patterns for a single run.
+`node_modules`, `venv`, `dist`, `build`, `__pycache__` and similar directories
+are always skipped.
+
 ## What it does
 
 **Parsing.** Python files go through `ast`, so imports, classes, functions and
-line numbers are accurate. JavaScript/TypeScript, C/C++ and Java are parsed with
-small regexes. That is enough to pull out relative imports and `#include`s, not
-enough to be a real compiler frontend.
+line numbers are accurate. JavaScript/TypeScript, C/C++, Java, Go and Rust are
+parsed with small regexes. That is enough to pull out relative imports,
+`#include`s and `use`/`mod` statements, not enough to be a real compiler
+frontend.
 
 **Resolution.** Relative imports are resolved against the file on disk, with
 the usual extension and `index.*` fallbacks. Python absolute imports are matched
-against a map of module paths built from the files that were scanned. Bare npm
-packages and standard library imports are ignored, since they are not in the
-graph.
+against a map of module paths built from the files that were scanned. Go imports
+a package, so an import edge points at the first file in the target package.
+Bare npm packages and standard library imports are ignored, since they are not in
+the graph.
 
 **Cycles.** Tarjan's algorithm runs over the file graph. Every strongly
 connected component with more than one file is a circular dependency, and the
@@ -67,6 +85,7 @@ a heatmap.
 | click node | open the drawer |
 | ⌘K / Ctrl+K | focus search |
 | `fit` | re-frame the graph |
+| `cyclic groups` | list every cycle, click one to frame it |
 | Escape | clear selection |
 
 Colour modes are folder (default), churn, and fan-in. The two checkboxes hide
@@ -88,7 +107,7 @@ xray/
 ```
 $ python -m xray .
 scanning ...\repo-xray ...
-  6 files, 4 edges, 627 loc, 0 circular group(s)
+  6 files, 4 edges, 781 loc, 0 circular group(s)
 wrote xray-report.html
 ```
 
@@ -99,7 +118,9 @@ which folders have quiet cycles that nobody noticed.
 ## Limits
 
 - Regex parsing for anything that is not Python. Expect missed imports with
-  dynamic `require()` or build-tool aliases.
+  dynamic `require()`, build-tool aliases, or Rust macros that generate modules.
+- Go and Rust resolve to files inside the scanned tree. Module paths that point
+  outside the repo (the standard library, vendored modules) are skipped.
 - Layout is a plain O(n²) force simulation. Past a few thousand files it gets
   slow; the report caps warmup ticks but still draws every node.
 - No tsconfig path aliases, no webpack aliases, no compiled languages.
