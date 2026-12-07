@@ -133,6 +133,13 @@
   .cycle-item:hover { background: #1a2029; color: var(--text); }
   .cycle-item .len { color: #ff9d97; margin-right: 6px; }
   .cycle-empty { padding: 14px; color: var(--muted); font-size: 11.5px; text-align: center; }
+  .hot-head {
+    padding: 8px 8px 4px;
+    font-size: 10px;
+    letter-spacing: .09em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
 
   .drawer {
     position: fixed;
@@ -282,6 +289,7 @@
     </select>
     <label><input type="checkbox" id="hide-isolated" /> isolated</label>
     <label><input type="checkbox" id="cycles-only" /> cycles</label>
+    <button class="btn" id="hotspots-btn">hotspots</button>
     <button class="btn" id="cycles-btn">cyclic groups <span id="cycle-count">0</span></button>
     <button class="btn" id="fit">fit</button>
   </div>
@@ -290,6 +298,7 @@
 <canvas id="graph"></canvas>
 <div class="results" id="results"></div>
 <div class="cycles-panel" id="cycles-panel"></div>
+<div class="cycles-panel" id="hotspots-panel"></div>
 <div class="drawer" id="drawer"></div>
 <div class="tooltip" id="tooltip"></div>
 <div class="legend" id="legend"></div>
@@ -782,6 +791,7 @@
   /* --------------------------------------------------------------- cycles */
 
   const cyclesPanel = document.getElementById("cycles-panel");
+  const hotspotsPanel = document.getElementById("hotspots-panel");
 
   function renderCycles() {
     const cycles = DATA.cycles || [];
@@ -819,7 +829,10 @@
   document.getElementById("cycles-btn").addEventListener("click", (event) => {
     event.stopPropagation();
     const opened = cyclesPanel.classList.toggle("open");
-    if (opened) renderCycles();
+    if (opened) {
+      hotspotsPanel.classList.remove("open");
+      renderCycles();
+    }
   });
 
   cyclesPanel.addEventListener("click", (event) => {
@@ -837,6 +850,50 @@
     if (!cyclesPanel.contains(event.target) && !event.target.closest("#cycles-btn")) {
       cyclesPanel.classList.remove("open");
     }
+    if (!hotspotsPanel.contains(event.target) && !event.target.closest("#hotspots-btn")) {
+      hotspotsPanel.classList.remove("open");
+    }
+  });
+
+  /* ------------------------------------------------------------- hotspots */
+
+  function renderHotspots() {
+    const byFanIn = [...nodes].sort((a, b) => b.fan_in - a.fan_in).slice(0, 8);
+    const byChurn = [...nodes]
+      .filter((node) => node.churn > 0)
+      .sort((a, b) => b.churn - a.churn)
+      .slice(0, 8);
+
+    const block = (title, items, value) => `
+      <div class="hot-head">${title}</div>
+      ${items.length
+        ? items.map((node) => `
+            <button class="cycle-item" data-focus="${escapeHtml(node.id)}">
+              <span class="len">${value(node)}</span>${escapeHtml(node.id)}
+            </button>`).join("")
+        : `<div class="cycle-empty">nothing yet</div>`}`;
+
+    hotspotsPanel.innerHTML =
+      block("most imported", byFanIn, (node) => node.fan_in) +
+      block("most churned", byChurn, (node) => node.churn);
+  }
+
+  document.getElementById("hotspots-btn").addEventListener("click", (event) => {
+    event.stopPropagation();
+    const opened = hotspotsPanel.classList.toggle("open");
+    if (opened) {
+      cyclesPanel.classList.remove("open");
+      renderHotspots();
+    }
+  });
+
+  hotspotsPanel.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-focus]");
+    if (!button) return;
+    focusNodes([button.dataset.focus]);
+    select(button.dataset.focus);
+    hotspotsPanel.classList.remove("open");
+    draw();
   });
 
   /* ------------------------------------------------------------ controls */
