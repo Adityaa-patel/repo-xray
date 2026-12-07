@@ -86,6 +86,7 @@ a heatmap.
 | ⌘K / Ctrl+K | focus search |
 | `fit` | re-frame the graph |
 | `cyclic groups` | list every cycle, click one to frame it |
+| `hotspots` | most-imported and most-churned files |
 | Escape | clear selection |
 
 Colour modes are folder (default), churn, and fan-in. The two checkboxes hide
