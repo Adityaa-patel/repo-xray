@@ -10,6 +10,7 @@ from pathlib import Path
 from .graph import analyze
 from .report import render
 from .scan import scan
+from .summary import summarize
 
 
 def build(path: Path, dir_depth: int = 1, excludes: list[str] | None = None) -> dict:
@@ -38,6 +39,16 @@ def main(argv: list[str] | None = None) -> int:
         help="skip paths matching this glob (repeatable, on top of .xrayignore)",
     )
     parser.add_argument("--open", action="store_true", help="open the report when done")
+    parser.add_argument(
+        "--summary",
+        action="store_true",
+        help="print a short architecture summary",
+    )
+    parser.add_argument(
+        "--llm",
+        action="store_true",
+        help="with --summary, try OPENAI_API_KEY / OPENROUTER_API_KEY first",
+    )
     args = parser.parse_args(argv)
 
     root = Path(args.path).expanduser().resolve()
@@ -93,5 +104,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.open:
         webbrowser.open(out.resolve().as_uri())
+
+    if args.summary:
+        print()
+        print(summarize(data, use_llm=args.llm))
 
     return 0
