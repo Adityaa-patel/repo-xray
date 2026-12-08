@@ -54,7 +54,6 @@ class FileInfo:
     symbols: list[dict] = field(default_factory=list)
     source: str = ""
     truncated: bool = False
-    imports: list[str] = field(default_factory=list)
     churn: int = 0
     last_commit: float | None = None
 
@@ -174,7 +173,6 @@ JS_IMPORT_RE = re.compile(
 JS_CLASS_RE = re.compile(r"\bclass\s+([A-Za-z_$][\w$]*)")
 JS_FUNCTION_RE = re.compile(r"\b(?:async\s+)?function\s+([A-Za-z_$][\w$]*)")
 JS_ARROW_RE = re.compile(r"\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?\(")
-JS_EXPORT_DEFAULT_RE = re.compile(r"\bexport\s+default\s+(?:class|function)?\s*([A-Za-z_$][\w$]*)")
 
 C_INCLUDE_RE = re.compile(r"""^\s*#\s*include\s+"([^"]+)\"""", re.MULTILINE)
 C_FUNCTION_RE = re.compile(

@@ -18,8 +18,7 @@ def render(data: dict) -> str:
     generated = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     return (
         template
-        .replace("__TITLE__", html.escape(data.get("root", "repo")) )
-        .replace("__ROOT_PATH__", html.escape(data.get("root_path", "")))
+        .replace("__TITLE__", html.escape(data.get("root", "repo")))
         .replace("__GENERATED__", generated)
         .replace("__DATA__", payload)
     )

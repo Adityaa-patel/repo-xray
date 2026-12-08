@@ -152,7 +152,7 @@ xray/
 ```
 $ python -m xray .
 scanning ...\repo-xray ...
-  7 files, 5 edges, 951 loc, 0 circular group(s)
+  7 files, 5 edges, 948 loc, 0 circular group(s)
 wrote xray-report.html
 ```
 

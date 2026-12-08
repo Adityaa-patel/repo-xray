@@ -364,7 +364,6 @@
   let matches = null;          // Set of ids or null
   let mode = "directory";
   let dragging = null;         // { node } or { pan: true, ... }
-  let pointer = { x: 0, y: 0 };
   let needsDraw = true;
   const filters = { hideIsolated: false, cyclesOnly: false, cluster: false };
   let clusterAnchors = new Map();
@@ -745,8 +744,6 @@
   });
 
   window.addEventListener("mousemove", (event) => {
-    pointer = { x: event.clientX, y: event.clientY };
-
     if (dragging) {
       if (dragging.node) {
         const world = fromScreen(event.clientX, event.clientY);
