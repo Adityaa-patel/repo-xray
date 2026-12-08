@@ -7,13 +7,11 @@ is meant for (a few thousand files at most).
 
 from __future__ import annotations
 
-import sys
 from collections import defaultdict
 
 
 def strongly_connected_components(nodes: list[str], adjacency: dict[str, list[str]]) -> list[list[str]]:
-    sys.setrecursionlimit(max(10_000, len(nodes) * 4 + 100))
-
+    """Iterative Tarjan, so a very deep import chain cannot blow the C stack."""
     counter = 0
     index: dict[str, int] = {}
     lowlink: dict[str, int] = {}
@@ -21,33 +19,49 @@ def strongly_connected_components(nodes: list[str], adjacency: dict[str, list[st
     stack: list[str] = []
     components: list[list[str]] = []
 
-    def connect(node: str) -> None:
-        nonlocal counter
-        index[node] = lowlink[node] = counter
+    for root in nodes:
+        if root in index:
+            continue
+
+        index[root] = lowlink[root] = counter
         counter += 1
-        stack.append(node)
-        on_stack.add(node)
+        stack.append(root)
+        on_stack.add(root)
+        work: list[tuple[str, object]] = [(root, iter(adjacency.get(root, ())))]
 
-        for neighbour in adjacency.get(node, ()):
-            if neighbour not in index:
-                connect(neighbour)
-                lowlink[node] = min(lowlink[node], lowlink[neighbour])
-            elif neighbour in on_stack:
-                lowlink[node] = min(lowlink[node], index[neighbour])
+        while work:
+            node, neighbours = work[-1]
+            advanced = False
 
-        if lowlink[node] == index[node]:
-            component = []
-            while True:
-                member = stack.pop()
-                on_stack.discard(member)
-                component.append(member)
-                if member == node:
+            for neighbour in neighbours:  # type: ignore[union-attr]
+                if neighbour not in index:
+                    index[neighbour] = lowlink[neighbour] = counter
+                    counter += 1
+                    stack.append(neighbour)
+                    on_stack.add(neighbour)
+                    work.append((neighbour, iter(adjacency.get(neighbour, ()))))
+                    advanced = True
                     break
-            components.append(component)
+                if neighbour in on_stack:
+                    lowlink[node] = min(lowlink[node], index[neighbour])
 
-    for node in nodes:
-        if node not in index:
-            connect(node)
+            if advanced:
+                continue
+
+            work.pop()
+            if work:
+                parent = work[-1][0]
+                lowlink[parent] = min(lowlink[parent], lowlink[node])
+
+            if lowlink[node] == index[node]:
+                component = []
+                while True:
+                    member = stack.pop()
+                    on_stack.discard(member)
+                    component.append(member)
+                    if member == node:
+                        break
+                components.append(component)
 
     return components
 

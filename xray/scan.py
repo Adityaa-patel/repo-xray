@@ -202,12 +202,15 @@ RUST_TYPE_RE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:struct|enum|trait)\s
 def regex_symbols(pattern: re.Pattern, source: str, kind: str) -> list[dict]:
     seen = set()
     symbols = []
+    last_position = 0
+    line = 1
     for match in pattern.finditer(source):
         name = match.group(1)
         if name in seen or name in {"if", "for", "while", "switch", "catch", "return"}:
             continue
         seen.add(name)
-        line = source.count("\n", 0, match.start()) + 1
+        line += source.count("\n", last_position, match.start())
+        last_position = match.start()
         symbols.append({"name": name, "kind": kind, "line": line})
     return symbols
 
@@ -362,14 +365,19 @@ def git_churn(root: Path) -> dict[str, tuple[int, float]]:
 # ---------------------------------------------------------------------------
 
 
-def scan(root: Path, excludes: list[str] | None = None) -> dict:
+def scan(root: Path, excludes: list[str] | None = None, max_files: int = 5000) -> dict:
     root = root.resolve()
     ignore = load_ignore_patterns(root) + list(excludes or [])
     files: dict[str, FileInfo] = {}
     python_trees: dict[str, ast.AST] = {}
     raw_sources: dict[str, str] = {}
+    truncated = False
+    limit = max(1, max_files)
 
     for path in iter_source_files(root):
+        if len(files) >= limit:
+            truncated = True
+            break
         try:
             relative = path.relative_to(root).as_posix()
         except ValueError:
@@ -385,7 +393,10 @@ def scan(root: Path, excludes: list[str] | None = None) -> dict:
             continue
 
         text = read_text(path)
-        raw_sources[relative] = text
+        if language != "python":
+            # Python gets parsed from the AST; the regex languages need the
+            # original text later for import resolution.
+            raw_sources[relative] = text
         info = FileInfo(
             id=relative,
             language=language,
@@ -502,6 +513,7 @@ def scan(root: Path, excludes: list[str] | None = None) -> dict:
     return {
         "root": root.name or str(root),
         "root_path": str(root),
+        "truncated": truncated,
         "files": [
             {
                 "id": info.id,

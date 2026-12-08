@@ -1022,7 +1022,8 @@
       <span><b>${stats.files}</b> files</span>
       <span><b>${stats.edges}</b> edges</span>
       <span style="color:${stats.cycles ? "#ff9d97" : "inherit"}"><b>${stats.cycles}</b> cycles</span>
-      <span><b>${stats.loc.toLocaleString()}</b> loc</span>`;
+      <span><b>${stats.loc.toLocaleString()}</b> loc</span>
+      ${DATA.truncated ? '<span style="color:#e3b341"><b>truncated</b></span>' : ""}`;
   }
 
   function renderLegend() {
