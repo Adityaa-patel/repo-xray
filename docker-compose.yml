@@ -1,0 +1,7 @@
+services:
+  repo-xray:
+    build: .
+    volumes:
+      - ./:/src:ro
+      - ./out:/out
+    command: ["/src", "--out", "/out/xray-report.html"]
