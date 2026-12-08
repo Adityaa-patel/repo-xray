@@ -87,11 +87,16 @@ the graph.
 
 **Cycles.** Tarjan's algorithm runs over the file graph. Every strongly
 connected component with more than one file is a circular dependency, and the
-edges inside it are drawn in red.
+edges inside it are drawn in red. The cycle list shows one real path through the
+group, not just its members in alphabetical order.
 
 **Blast radius.** Click a file and hit the button in the drawer. The report does
 a reverse BFS over the import edges and colours each affected file by how many
-hops away it is.
+hops away it is. `copy path` puts the relative path on the clipboard.
+
+**Search.** Matches file paths and symbol names. A symbol hit shows the matching
+function or class under the path, so you can find `load_config` without knowing
+which file it lives in.
 
 **Churn.** If `.git` exists, one `git log --numstat`-style pass counts commits
 per file and records the last commit time. The churn colour mode turns that into
@@ -109,6 +114,7 @@ a heatmap.
 | `fit` | re-frame the graph |
 | `cyclic groups` | list every cycle, click one to frame it |
 | `hotspots` | most-imported and most-churned files |
+| `png` | download the current canvas as an image |
 | Escape | clear selection |
 
 Colour modes are folder (default), churn, fan-in and fan-out. The `cluster`
@@ -146,7 +152,7 @@ xray/
 ```
 $ python -m xray .
 scanning ...\repo-xray ...
-  7 files, 5 edges, 927 loc, 0 circular group(s)
+  7 files, 5 edges, 951 loc, 0 circular group(s)
 wrote xray-report.html
 ```
 
