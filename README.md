@@ -4,18 +4,11 @@ Point it at a repository and it writes one HTML file you can open offline. The
 report draws the file dependency graph, finds circular imports, and lets you see
 what a file would take down with it if it changed.
 
-No server, no database, no CDN. The graph data and the source previews are
+No server or database is involved: the graph data and source previews are
 inlined into the report, so it keeps working when you copy it somewhere else.
 
-```mermaid
-flowchart LR
-    repo[(repository)] --> scan["scan.py<br/>walk · parse · resolve imports"]
-    scan --> graph["graph.py<br/>Tarjan SCCs · fan-in/out · churn"]
-    graph --> render["report.py + viewer.html<br/>inline json into the template"]
-    render --> html[[xray-report.html]]
-    graph -.-> csv[[--csv metrics]]
-    graph -.-> json[[--json graph]]
-```
+The pipeline is short: walk the tree, parse imports, resolve them to files,
+compute the graph metrics, then inline everything into one HTML file.
 
 ## Use
 
@@ -33,6 +26,7 @@ Options:
 -o, --out FILE      where to write the report (default xray-report.html)
 --dir-depth N       path segments used to group nodes (default 1)
 --exclude GLOB      skip paths (repeatable)
+--max-files N       stop after N source files (default 5000)
 --json FILE         also dump the raw graph
 --csv FILE          write per-file metrics as csv
 --summary           print a short architecture summary
@@ -53,8 +47,9 @@ docker compose up --build
 ```
 
 The container scans the current directory (`/src`, read-only) and writes
-`out/xray-report.html`. That is the usual way to run it on a machine without a
-Python setup.
+`out/xray-report.html`. It runs as UID 1000; if `out/` is owned by another user
+on Linux, `chown -R 1000:1000 out` once. That is the usual way to run it on a
+machine without a Python setup.
 
 ## Ignoring paths
 
@@ -152,13 +147,20 @@ xray/
 ```
 $ python -m xray .
 scanning ...\repo-xray ...
-  7 files, 5 edges, 948 loc, 0 circular group(s)
+  9 files, 9 edges, 1086 loc, 0 circular group(s)
 wrote xray-report.html
 ```
 
 Six files and four edges, because the tool is small. On a real repo the
 interesting part is usually which modules sit in the middle of everything, and
 which folders have quiet cycles that nobody noticed.
+
+## Tests
+
+```bash
+pip install -e ".[test]"
+pytest -q
+```
 
 ## Limits
 
