@@ -99,6 +99,7 @@
   }
   .result:hover { background: #1a2029; color: var(--text); }
   .result b { color: var(--text); font-weight: 500; }
+  .result .sym { color: var(--muted); font-size: 10px; }
 
   .cycles-panel {
     position: fixed;
@@ -293,6 +294,7 @@
     <label><input type="checkbox" id="cycles-only" /> cycles</label>
     <button class="btn" id="hotspots-btn">hotspots</button>
     <button class="btn" id="cycles-btn">cyclic groups <span id="cycle-count">0</span></button>
+    <button class="btn" id="png-btn">png</button>
     <button class="btn" id="fit">fit</button>
   </div>
 </div>
@@ -626,7 +628,10 @@
 
   function renderDrawer(file) {
     if (!file) return;
-    const cycle = (DATA.cycles || []).find((c) => c.includes(file.id));
+    const cycleIndex = (DATA.cycles || []).findIndex((component) => component.includes(file.id));
+    const cycle = cycleIndex >= 0
+      ? ((DATA.cycle_paths || [])[cycleIndex] || DATA.cycles[cycleIndex])
+      : null;
     const symbols = file.symbols && file.symbols.length
       ? file.symbols.map((s) => `
           <div class="symbol">
@@ -655,7 +660,10 @@
           <span class="chip">${lastCommit}</span>
         </div>
         ${cycle ? `<div class="warn">circular: ${escapeHtml(cycle.join(" → "))}</div>` : ""}
-        <button class="btn" id="blast-btn" style="width:100%">Show blast radius</button>
+        <div style="display:flex; gap:8px; margin-bottom:10px">
+          <button class="btn" id="blast-btn" style="flex:1">Show blast radius</button>
+          <button class="btn" id="copy-path-btn">copy path</button>
+        </div>
         <div class="blast-line" id="blast-line"></div>
         <h4>Symbols</h4>
         <div class="symbols">${symbols}</div>
@@ -673,6 +681,16 @@
       document.getElementById("blast-line").textContent =
         `${blast.size - 1} file(s) depend on this, directly or indirectly.`;
       draw();
+    });
+    document.getElementById("copy-path-btn").addEventListener("click", (event) => {
+      const button = event.currentTarget;
+      const original = button.textContent;
+      navigator.clipboard.writeText(file.id)
+        .then(() => {
+          button.textContent = "copied";
+          setTimeout(() => { button.textContent = original; }, 1200);
+        })
+        .catch(() => { button.textContent = "failed"; });
     });
   }
 
@@ -793,14 +811,27 @@
       draw();
       return;
     }
-    const hits = nodes
-      .filter((node) => node.id.toLowerCase().includes(query))
-      .sort((a, b) => (b.fan_in + b.fan_out) - (a.fan_in + a.fan_out))
-      .slice(0, 30);
-    matches = new Set(hits.map((h) => h.id));
+    const hits = [];
+    for (const node of nodes) {
+      const pathHit = node.id.toLowerCase().includes(query);
+      const symbolHits = (node.symbols || []).filter(
+        (symbol) => symbol.name.toLowerCase().includes(query)
+      );
+      if (pathHit) hits.push({ node, symbols: [] });
+      else if (symbolHits.length) hits.push({ node, symbols: symbolHits.slice(0, 2) });
+    }
+    hits.sort((a, b) => (b.node.fan_in + b.node.fan_out) - (a.node.fan_in + a.node.fan_out));
+    const top = hits.slice(0, 30);
+
+    matches = new Set(top.map((hit) => hit.node.id));
     results.classList.toggle("open", true);
-    results.innerHTML = hits.length
-      ? hits.map((hit) => `<button class="result" data-id="${escapeHtml(hit.id)}">${escapeHtml(hit.id)}</button>`).join("")
+    results.innerHTML = top.length
+      ? top.map((hit) => `
+          <button class="result" data-id="${escapeHtml(hit.node.id)}">
+            ${escapeHtml(hit.node.id)}${hit.symbols.length
+              ? ` <span class="sym">${hit.symbols.map((symbol) => escapeHtml(symbol.name)).join(", ")}</span>`
+              : ""}
+          </button>`).join("")
       : `<div class="result" style="cursor:default">no match</div>`;
     draw();
   }
@@ -830,7 +861,7 @@
   const hotspotsPanel = document.getElementById("hotspots-panel");
 
   function renderCycles() {
-    const cycles = DATA.cycles || [];
+    const cycles = DATA.cycle_paths || DATA.cycles || [];
     if (!cycles.length) {
       cyclesPanel.innerHTML = `<div class="cycle-empty">No circular dependencies found.</div>`;
       return;
@@ -953,6 +984,19 @@
     draw();
   });
   document.getElementById("fit").addEventListener("click", () => { fitView(); draw(); });
+  document.getElementById("png-btn").addEventListener("click", () => {
+    const output = document.createElement("canvas");
+    output.width = canvas.width;
+    output.height = canvas.height;
+    const target = output.getContext("2d");
+    target.fillStyle = "#0b0c0f";
+    target.fillRect(0, 0, output.width, output.height);
+    target.drawImage(canvas, 0, 0);
+    const link = document.createElement("a");
+    link.download = `${DATA.root || "repo"}-xray.png`;
+    link.href = output.toDataURL("image/png");
+    link.click();
+  });
 
   document.addEventListener("keydown", (event) => {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {

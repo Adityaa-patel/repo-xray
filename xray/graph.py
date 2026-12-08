@@ -59,6 +59,27 @@ def directory_of(path: str, depth: int = 1) -> str:
     return "/".join(parts[: min(depth, len(parts) - 1)])
 
 
+def simple_cycle(component: list[str], adjacency: dict[str, list[str]]) -> list[str]:
+    """Return one real cycle through the component, for display.
+
+    The SCC itself is the full group; this is only the path shown in the UI.
+    """
+    members = set(component)
+    if len(component) < 2:
+        return list(component)
+
+    start = component[0]
+    stack = [(start, [start], {start})]
+    while stack:
+        node, path, seen = stack.pop()
+        for neighbour in adjacency.get(node, ()):
+            if neighbour == start and len(path) > 1:
+                return path + [start]
+            if neighbour in members and neighbour not in seen:
+                stack.append((neighbour, path + [neighbour], seen | {neighbour}))
+    return list(component) + [component[0]]
+
+
 def analyze(data: dict, dir_depth: int = 1) -> dict:
     nodes = [file["id"] for file in data["files"]]
     adjacency: dict[str, list[str]] = defaultdict(list)
@@ -71,12 +92,14 @@ def analyze(data: dict, dir_depth: int = 1) -> dict:
     components = strongly_connected_components(nodes, adjacency)
     component_of: dict[str, int] = {}
     cycles: list[list[str]] = []
+    cycle_paths: list[list[str]] = []
 
     for component_id, component in enumerate(components):
         for node in component:
             component_of[node] = component_id
         if len(component) > 1:
             cycles.append(sorted(component))
+            cycle_paths.append(simple_cycle(component, adjacency))
 
     cycle_edges = set()
     cycle_members = {node for cycle in cycles for node in cycle}
@@ -110,6 +133,7 @@ def analyze(data: dict, dir_depth: int = 1) -> dict:
         loc_by_language[file["language"]] += file["loc"]
 
     data["cycles"] = cycles
+    data["cycle_paths"] = cycle_paths
     data["cycle_edges"] = [{"source": s, "target": t} for s, t in sorted(cycle_edges)]
     data["stats"] = {
         "files": len(data["files"]),
