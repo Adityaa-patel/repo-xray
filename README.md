@@ -7,6 +7,16 @@ what a file would take down with it if it changed.
 No server, no database, no CDN. The graph data and the source previews are
 inlined into the report, so it keeps working when you copy it somewhere else.
 
+```mermaid
+flowchart LR
+    repo[(repository)] --> scan["scan.py<br/>walk · parse · resolve imports"]
+    scan --> graph["graph.py<br/>Tarjan SCCs · fan-in/out · churn"]
+    graph --> render["report.py + viewer.html<br/>inline json into the template"]
+    render --> html[[xray-report.html]]
+    graph -.-> csv[[--csv metrics]]
+    graph -.-> json[[--json graph]]
+```
+
 ## Use
 
 ```bash
@@ -25,6 +35,8 @@ Options:
 --exclude GLOB      skip paths (repeatable)
 --json FILE         also dump the raw graph
 --csv FILE          write per-file metrics as csv
+--summary           print a short architecture summary
+--llm               let --summary call a model if a key is configured
 --open              open the report in a browser
 ```
 
@@ -33,6 +45,16 @@ Run it on itself to see what the output looks like:
 ```bash
 python -m xray . --out demo.html
 ```
+
+### Docker
+
+```bash
+docker compose up --build
+```
+
+The container scans the current directory (`/src`, read-only) and writes
+`out/xray-report.html`. That is the usual way to run it on a machine without a
+Python setup.
 
 ## Ignoring paths
 
@@ -92,6 +114,19 @@ a heatmap.
 Colour modes are folder (default), churn, and fan-in. The two checkboxes hide
 isolated files or show only files involved in cycles.
 
+## Summary
+
+```bash
+python -m xray . --summary
+```
+
+Prints a paragraph about size, the most-imported modules, cycles and churn. It
+is generated from the graph, no network call.
+
+With `--llm`, the same facts are sent to OpenAI or OpenRouter when
+`OPENAI_API_KEY` or `OPENROUTER_API_KEY` is set. If the call fails or no key is
+present, it silently falls back to the heuristic text.
+
 ## Layout
 
 ```
@@ -100,6 +135,7 @@ xray/
   scan.py       walking, parsing, import resolution, git churn
   graph.py      Tarjan SCCs, fan-in/out, directory grouping
   report.py     loads the template and inlines the JSON
+  summary.py    heuristic or optional LLM paragraph
   viewer.html   the whole frontend, canvas + vanilla JS
 ```
 
@@ -108,7 +144,7 @@ xray/
 ```
 $ python -m xray .
 scanning ...\repo-xray ...
-  6 files, 4 edges, 781 loc, 0 circular group(s)
+  7 files, 5 edges, 926 loc, 0 circular group(s)
 wrote xray-report.html
 ```
 
