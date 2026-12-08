@@ -866,10 +866,15 @@
       cyclesPanel.innerHTML = `<div class="cycle-empty">No circular dependencies found.</div>`;
       return;
     }
-    cyclesPanel.innerHTML = cycles.map((cycle, index) => `
+    cyclesPanel.innerHTML = cycles.map((cycle, index) => {
+      const size = cycle.length > 1 && cycle[0] === cycle[cycle.length - 1]
+        ? cycle.length - 1
+        : cycle.length;
+      return `
       <button class="cycle-item" data-cycle="${index}">
-        <span class="len">${cycle.length}</span>${cycle.map(escapeHtml).join(" → ")}
-      </button>`).join("");
+        <span class="len">${size}</span>${cycle.map(escapeHtml).join(" → ")}
+      </button>`;
+    }).join("");
   }
 
   function focusNodes(ids) {
