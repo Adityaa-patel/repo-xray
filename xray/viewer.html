@@ -286,7 +286,9 @@
       <option value="directory">by folder</option>
       <option value="churn">by churn</option>
       <option value="centrality">by fan-in</option>
+      <option value="fanout">by fan-out</option>
     </select>
+    <label><input type="checkbox" id="cluster" /> cluster</label>
     <label><input type="checkbox" id="hide-isolated" /> isolated</label>
     <label><input type="checkbox" id="cycles-only" /> cycles</label>
     <button class="btn" id="hotspots-btn">hotspots</button>
@@ -329,6 +331,7 @@
   const cycleEdges = new Set((DATA.cycle_edges || []).map((e) => e.source + " -> " + e.target));
   const maxChurn = Math.max(1, ...DATA.files.map((f) => f.churn || 0));
   const maxFanIn = Math.max(1, ...DATA.files.map((f) => f.fan_in || 0));
+  const maxFanOut = Math.max(1, ...DATA.files.map((f) => f.fan_out || 0));
 
   /* ------------------------------------------------------------- layout */
 
@@ -361,10 +364,20 @@
   let dragging = null;         // { node } or { pan: true, ... }
   let pointer = { x: 0, y: 0 };
   let needsDraw = true;
-  const filters = { hideIsolated: false, cyclesOnly: false };
+  const filters = { hideIsolated: false, cyclesOnly: false, cluster: false };
+  let clusterAnchors = new Map();
 
   function invalidate() {
     needsDraw = true;
+  }
+
+  function computeAnchors() {
+    const directories = [...new Set(nodes.map((node) => node.directory || "."))].sort();
+    const radius = Math.max(300, directories.length * 55);
+    clusterAnchors = new Map(directories.map((directory, index) => {
+      const angle = (index / Math.max(1, directories.length)) * Math.PI * 2;
+      return [directory, { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius }];
+    }));
   }
 
   function tick() {
@@ -406,6 +419,13 @@
 
     for (const node of nodes) {
       if (dragging && dragging.node === node) continue;
+      if (filters.cluster) {
+        const anchor = clusterAnchors.get(node.directory || ".");
+        if (anchor) {
+          node.vx += (anchor.x - node.x) * 0.0022;
+          node.vy += (anchor.y - node.y) * 0.0022;
+        }
+      }
       node.vx -= node.x * 0.0008;
       node.vy -= node.y * 0.0008;
       node.vx *= 0.86;
@@ -456,6 +476,10 @@
     if (mode === "centrality") {
       const t = Math.min(1, (node.fan_in || 0) / maxFanIn);
       return `hsl(${205 + 95 * t}, 68%, ${60 + 6 * t}%)`;
+    }
+    if (mode === "fanout") {
+      const t = Math.min(1, (node.fan_out || 0) / maxFanOut);
+      return `hsl(${200 + 140 * t}, 66%, ${58 + 8 * t}%)`;
     }
     return `hsl(${hashHue(node.directory || ".")}, 58%, 62%)`;
   }
@@ -558,6 +582,18 @@
         ctx.fillText(name, point.x + node.radius * cam.scale + 5, point.y + 3);
       }
       ctx.globalAlpha = 1;
+    }
+
+    if (filters.cluster) {
+      ctx.font = "600 11px ui-monospace, Consolas, monospace";
+      ctx.fillStyle = "rgba(140, 152, 170, .5)";
+      for (const [directory, anchor] of clusterAnchors) {
+        const point = toScreen(anchor);
+        if (point.x < -120 || point.x > w + 120 || point.y < -40 || point.y > h + 40) continue;
+        const label = directory === "." ? "(root)" : directory;
+        const width = ctx.measureText(label).width;
+        ctx.fillText(label, point.x - width / 2, point.y);
+      }
     }
 
     needsDraw = false;
@@ -907,6 +943,11 @@
     filters.hideIsolated = event.target.checked;
     draw();
   });
+  document.getElementById("cluster").addEventListener("change", (event) => {
+    filters.cluster = event.target.checked;
+    if (filters.cluster) alpha = Math.max(alpha, 0.6);
+    draw();
+  });
   document.getElementById("cycles-only").addEventListener("change", (event) => {
     filters.cyclesOnly = event.target.checked;
     draw();
@@ -950,6 +991,11 @@
         <div class="legend-row"><span class="swatch" style="background:hsl(205,68%,60%)"></span>few importers</div>
         <div class="legend-row"><span class="swatch" style="background:hsl(250,68%,63%)"></span>shared</div>
         <div class="legend-row"><span class="swatch" style="background:hsl(300,68%,66%)"></span>widely imported</div>`;
+    } else if (mode === "fanout") {
+      legend.innerHTML = `
+        <div class="legend-row"><span class="swatch" style="background:hsl(200,66%,58%)"></span>imports little</div>
+        <div class="legend-row"><span class="swatch" style="background:hsl(270,66%,62%)"></span>imports some</div>
+        <div class="legend-row"><span class="swatch" style="background:hsl(340,66%,66%)"></span>imports a lot</div>`;
     } else {
       legend.innerHTML = `
         <div class="legend-row"><span class="swatch" style="background:#f85149"></span>circular dependency</div>
@@ -965,6 +1011,7 @@
 
   /* ----------------------------------------------------------------- boot */
 
+  computeAnchors();
   const warmup = nodes.length > 400 ? 90 : nodes.length > 150 ? 170 : 260;
   for (let i = 0; i < warmup; i++) { tick(); alpha *= 0.985; }
   alpha = 0;
