@@ -111,8 +111,10 @@ a heatmap.
 | `hotspots` | most-imported and most-churned files |
 | Escape | clear selection |
 
-Colour modes are folder (default), churn, and fan-in. The two checkboxes hide
-isolated files or show only files involved in cycles.
+Colour modes are folder (default), churn, fan-in and fan-out. The `cluster`
+checkbox adds a pull toward each folder's anchor so groups separate visually.
+The other two checkboxes hide isolated files or show only files involved in
+cycles.
 
 ## Summary
 
@@ -144,7 +146,7 @@ xray/
 ```
 $ python -m xray .
 scanning ...\repo-xray ...
-  7 files, 5 edges, 926 loc, 0 circular group(s)
+  7 files, 5 edges, 927 loc, 0 circular group(s)
 wrote xray-report.html
 ```
 
